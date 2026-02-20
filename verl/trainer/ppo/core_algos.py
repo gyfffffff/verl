@@ -105,6 +105,8 @@ class AdvantageEstimator(str, Enum):
     GPG = "gpg"
     RLOO_VECTORIZED = "rloo_vectorized"
     GRPO_VECTORIZED = "grpo_vectorized"
+    GRPO_NSR_PSR = "grpo_nsr_psr"
+    REINFORCE_NSR_PSR = "reinforce_nsr_psr"
 
 
 ADV_ESTIMATOR_REGISTRY: dict[str, Any] = {}
@@ -752,6 +754,111 @@ def compute_rloo_vectorized_outcome_advantage(
 
     return adv, adv
 
+@register_adv_est(AdvantageEstimator.GRPO_NSR_PSR)
+def compute_grpo_nsr_psr_outcome_advantage(
+    token_level_rewards: torch.Tensor,
+    response_mask: torch.Tensor,
+    index: np.ndarray,
+    epsilon: float = 1e-6,
+    norm_adv_by_std_in_grpo: bool = True,
+    adv_mode: str = "w_reinforce",
+    psr_weight: float = 0.1,
+    **kwargs,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Compute advantage for GRPO_NSR_PSR, operating only on Outcome reward
+
+    Returns:
+        advantages: `(torch.Tensor)`
+            shape is (bs, response_length)
+        Returns: `(torch.Tensor)`
+            shape is (bs, response_length)
+    """
+    scores = token_level_rewards.sum(dim=-1)  # (bs,)
+    positive_mask = scores > 0
+    negative_mask = scores <= 0
+
+    id2score = defaultdict(list)
+    id2mean = {}
+    id2std = {}
+
+    with torch.no_grad():
+        bsz = scores.shape[0]
+        for i in range(bsz):
+            id2score[index[i]].append(scores[i])
+        for idx in id2score:
+            if len(id2score[idx]) == 1:
+                id2mean[idx] = torch.tensor(0.0)
+                id2std[idx] = torch.tensor(1.0)
+            elif len(id2score[idx]) > 1:
+                scores_tensor = torch.stack(id2score[idx])
+                id2mean[idx] = torch.mean(scores_tensor)
+                id2std[idx] = torch.std(scores_tensor)
+            else:
+                raise ValueError(f"no score in prompt index: {idx}")
+        for i in range(bsz):
+            if norm_adv_by_std_in_grpo:
+                scores[i] = (scores[i] - id2mean[index[i]]) / (id2std[index[i]] + epsilon)
+            else:
+                scores[i] = scores[i] - id2mean[index[i]]
+        
+        if adv_mode == "positive":
+            scores[negative_mask] = 0
+        elif adv_mode == "negative":
+            scores[positive_mask] = 0
+        elif adv_mode == "w_reinforce":
+            scores[positive_mask] = scores[positive_mask] * psr_weight
+        elif adv_mode == "random":
+            random_mask = torch.rand_like(scores) < 0.5
+            scores[random_mask] = 0
+        else:
+            raise ValueError(f"Invalid adv_mode: {adv_mode}")
+        
+        scores = scores.unsqueeze(-1) * response_mask
+
+    return scores, scores
+
+@register_adv_est(AdvantageEstimator.REINFORCE_NSR_PSR)
+def compute_reinforce_nsr_psr_outcome_advantage(
+    token_level_rewards: torch.Tensor,
+    response_mask: torch.Tensor,
+    index: np.ndarray,
+    adv_mode: str = "w_reinforce",
+    psr_weight: float = 0.1,
+    config: Optional[AlgoConfig] = None,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """
+    Compute advantage for REINFORCE_NSR_PSR, operating only on Outcome reward
+    """
+    assert config is not None
+    gamma = config.gamma
+    with torch.no_grad():
+        returns = torch.zeros_like(token_level_rewards)
+        running_return = 0
+
+        for t in reversed(range(token_level_rewards.shape[1])):
+            running_return = token_level_rewards[:, t] + gamma * running_return
+            returns[:, t] = running_return
+            # Reset after EOS
+            running_return = running_return * response_mask[:, t]
+        raw_scores = token_level_rewards.sum(dim=-1)
+        positive_mask = raw_scores > 0
+        negative_mask = raw_scores <= 0
+        if adv_mode == "positive":
+            returns[negative_mask] = 0
+        elif adv_mode == "negative":
+            returns[positive_mask] = 0
+            returns[negative_mask] = returns[negative_mask] - 1
+        elif adv_mode == "w_reinforce":
+            returns[positive_mask] = returns[positive_mask] * psr_weight
+            returns[negative_mask] = returns[negative_mask] - 1
+        elif adv_mode == "random":
+            random_mask = torch.rand_like(returns) < 0.5
+            returns[random_mask] = 0
+        else:
+            raise ValueError(f"Invalid adv_mode: {adv_mode}")
+        advantages = returns * response_mask
+    return advantages, returns
 
 def compute_rewards(token_level_scores, old_log_prob, ref_log_prob, kl_ratio):
     """Compute token-level rewards with KL penalty.
