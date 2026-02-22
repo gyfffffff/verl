@@ -2,6 +2,10 @@
 
 set -e
 
+project_name=nsr_psr
+exp_name=grpo_baseline_7B
+adv_estimator=grpo
+
 # -----------------------------------------------------------------------------
 # Data
 # -----------------------------------------------------------------------------
@@ -72,7 +76,7 @@ ref_param_offload=True
 # Algorithm
 # -----------------------------------------------------------------------------
 use_kl_in_reward=False
-adv_estimator=reinforce_nsr_psr
+
 adv_mode=w_reinforce
 psr_weight=0.1
 
@@ -81,13 +85,12 @@ psr_weight=0.1
 # -----------------------------------------------------------------------------
 critic_warmup=0
 logger='["console","wandb"]'
-project_name=nsr_psr
-exp_name=w_reinforce
 n_gpus_per_node=8
 nnodes=1
-save_freq=20
-test_freq=5
-total_epochs=15
+save_freq=40
+test_freq=10
+total_epochs=25
+
 
 # ---
 # Ray
@@ -96,6 +99,13 @@ RAY_ADDRESS=${RAY_ADDRESS:-"http://localhost:8265"}
 WORKING_DIR=${WORKING_DIR:-"${PWD}"}
 RUNTIME_ENV=${RUNTIME_ENV:-"${WORKING_DIR}/verl/trainer/runtime_env.yaml"}
 NNODES=${NNODES:-1}
+
+# -----------------------------------------------------------------------------
+# Checkpoint & Log dir
+# -----------------------------------------------------------------------------
+CKPT_DIR="/inspire/qb-ilm/project/exploration-topic/public/yfgao/${project_name}/${exp_name}"
+LOG_DIR="${CKPT_DIR}/ray_logs"
+mkdir -p "$LOG_DIR"
 
 # Wandb 配置：根据 exp_name 动态设置，每个实验独立目录
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
@@ -123,7 +133,7 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
   -- python3 -m verl.trainer.main_ppo \
   algorithm.adv_estimator="$adv_estimator" \
   +algorithm.adv_mode="$adv_mode" \
-  +algorithm.nsr_weight="$nsr_weight" \
+  +algorithm.psr_weight="$psr_weight" \
   data.train_files="$train_files" \
   data.val_files="$val_files" \
   data.return_raw_chat=$return_raw_chat \
@@ -159,4 +169,6 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
   trainer.nnodes=$nnodes \
   trainer.save_freq=$save_freq \
   trainer.test_freq=$test_freq \
+  trainer.experiment_name=$exp_name \
+  trainer.default_local_dir="${CKPT_DIR}" \
   trainer.total_epochs=$total_epochs "$@"
