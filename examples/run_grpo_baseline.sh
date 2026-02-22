@@ -77,9 +77,6 @@ ref_param_offload=True
 # -----------------------------------------------------------------------------
 use_kl_in_reward=False
 
-adv_mode=w_reinforce
-psr_weight=0.1
-
 # -----------------------------------------------------------------------------
 # Trainer
 # -----------------------------------------------------------------------------
@@ -132,8 +129,6 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
   --working-dir "${WORKING_DIR}" \
   -- python3 -m verl.trainer.main_ppo \
   algorithm.adv_estimator="$adv_estimator" \
-  +algorithm.adv_mode="$adv_mode" \
-  +algorithm.psr_weight="$psr_weight" \
   data.train_files="$train_files" \
   data.val_files="$val_files" \
   data.return_raw_chat=$return_raw_chat \
@@ -148,15 +143,12 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
   actor_rollout_ref.actor.optim.lr=$actor_lr \
   actor_rollout_ref.actor.ppo_mini_batch_size=$ppo_mini_batch_size \
   actor_rollout_ref.actor.use_dynamic_bsz=True \
-  actor_rollout_ref.actor.use_kl_loss=$use_kl_loss \
   actor_rollout_ref.actor.kl_loss_coef=$kl_loss_coef \
-  actor_rollout_ref.actor.kl_loss_type=$kl_loss_type \
   actor_rollout_ref.actor.entropy_coeff=$entropy_coeff \
   actor_rollout_ref.actor.fsdp_config.param_offload=$actor_param_offload \
   actor_rollout_ref.actor.fsdp_config.optimizer_offload=$actor_optimizer_offload \
   actor_rollout_ref.rollout.name=$rollout_name \
   actor_rollout_ref.rollout.tensor_model_parallel_size=$rollout_tensor_model_parallel_size \
-  actor_rollout_ref.rollout.calculate_log_probs=$rollout_calculate_log_probs \
   actor_rollout_ref.rollout.gpu_memory_utilization=$rollout_gpu_memory_utilization \
   actor_rollout_ref.rollout.n=$rollout_n \
   actor_rollout_ref.ref.fsdp_config.param_offload=$ref_param_offload \
@@ -164,11 +156,10 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
   trainer.critic_warmup=$critic_warmup \
   trainer.logger="$logger" \
   trainer.project_name=$project_name \
-  trainer.experiment_name=$experiment_name \
+  trainer.experiment_name=$exp_name \
   trainer.n_gpus_per_node=$n_gpus_per_node \
   trainer.nnodes=$nnodes \
   trainer.save_freq=$save_freq \
   trainer.test_freq=$test_freq \
-  trainer.experiment_name=$exp_name \
   trainer.default_local_dir="${CKPT_DIR}" \
   trainer.total_epochs=$total_epochs "$@"
