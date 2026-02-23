@@ -64,7 +64,7 @@ actor_optimizer_offload=False
 # -----------------------------------------------------------------------------
 rollout_name=vllm
 rollout_tensor_model_parallel_size=2
-rollout_gpu_memory_utilization=0.9
+rollout_gpu_memory_utilization=0.7
 rollout_n=8
 
 # -----------------------------------------------------------------------------
@@ -76,9 +76,16 @@ ref_param_offload=True
 # Algorithm
 # -----------------------------------------------------------------------------
 use_kl_in_reward=False
-
+kl_coef=0.0
 adv_mode=w_reinforce
 psr_weight=0.1
+
+# -----------------------------------------------------------------------------
+# Checkpoint & Log dir
+# -----------------------------------------------------------------------------
+CKPT_DIR="/inspire/qb-ilm/project/exploration-topic/public/yfgao/${project_name}/${exp_name}"
+LOG_DIR="${CKPT_DIR}/ray_logs"
+mkdir -p "$LOG_DIR"
 
 # -----------------------------------------------------------------------------
 # Trainer
@@ -90,6 +97,8 @@ nnodes=1
 save_freq=40
 test_freq=10
 total_epochs=25
+rollout_data_dir="${CKPT_DIR}/rollout_logs"
+validation_data_dir="${CKPT_DIR}/val_logs"
 
 
 # ---
@@ -100,12 +109,7 @@ WORKING_DIR=${WORKING_DIR:-"${PWD}"}
 RUNTIME_ENV=${RUNTIME_ENV:-"${WORKING_DIR}/verl/trainer/runtime_env.yaml"}
 NNODES=${NNODES:-1}
 
-# -----------------------------------------------------------------------------
-# Checkpoint & Log dir
-# -----------------------------------------------------------------------------
-CKPT_DIR="/inspire/qb-ilm/project/exploration-topic/public/yfgao/${project_name}/${exp_name}"
-LOG_DIR="${CKPT_DIR}/ray_logs"
-mkdir -p "$LOG_DIR"
+
 
 # Wandb 配置：根据 exp_name 动态设置，每个实验独立目录
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
@@ -157,7 +161,13 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
   actor_rollout_ref.rollout.gpu_memory_utilization=$rollout_gpu_memory_utilization \
   actor_rollout_ref.rollout.n=$rollout_n \
   actor_rollout_ref.ref.fsdp_config.param_offload=$ref_param_offload \
+  actor_rollout_ref.actor.ppo_max_token_len_per_gpu=48000 \
+  actor_rollout_ref.rollout.log_prob_max_token_len_per_gpu=64000 \
+  actor_rollout_ref.ref.log_prob_max_token_len_per_gpu=64000 \
+  actor_rollout_ref.rollout.enforce_eager=False \
+  actor_rollout_ref.rollout.free_cache_engine=False \
   algorithm.use_kl_in_reward=$use_kl_in_reward \
+  algorithm.kl_ctrl.kl_coef=$kl_coef \
   trainer.critic_warmup=$critic_warmup \
   trainer.logger="$logger" \
   trainer.project_name=$project_name \
@@ -167,4 +177,7 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
   trainer.test_freq=$test_freq \
   trainer.experiment_name=$exp_name \
   trainer.default_local_dir="${CKPT_DIR}" \
+  trainer.val_before_train=True \
+  trainer.rollout_data_dir=$rollout_data_dir \
+  trainer.validation_data_dir=$validation_data_dir \
   trainer.total_epochs=$total_epochs "$@"
