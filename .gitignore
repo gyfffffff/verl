@@ -128,3 +128,5 @@ outputs
 .history
 
 claude.sh
+
+eval/output/*

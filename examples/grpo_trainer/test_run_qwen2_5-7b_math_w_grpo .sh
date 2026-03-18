@@ -4,6 +4,11 @@ adv_mode=w_reinforce
 psr_weight=0.1
 kl_coef=0.0
 
+
+project_name=nsr_psr
+exp_name=w_grpo_based_on_grpo_trainer
+CKPTS_DIR=${CKPTS_DIR:-"/inspire/qb-ilm/project/exploration-topic/public/yfgao/ckpts/${project_name}/${exp_name}"}
+
 DATA_PATH="${DATA_PATH:-/inspire/qb-ilm/project/exploration-topic/public/yliu/yfgao/verl/data}"
 TRAIN_FILE="${DATA_PATH}/math/train.parquet"
 VAL_FILE_MATH="${DATA_PATH}/math/test.parquet"
@@ -76,8 +81,8 @@ ray job submit --no-wait --runtime-env="${RUNTIME_ENV_FILE}" \
     algorithm.kl_ctrl.kl_coef=$kl_coef \
     trainer.critic_warmup=0 \
     trainer.logger='["console","wandb"]' \
-    trainer.project_name='nsr_psr' \
-    trainer.experiment_name='w_grpo_based_on_grpo_trainer' \
+    trainer.project_name=$project_name \
+    trainer.experiment_name=$exp_name \
     trainer.n_gpus_per_node=8 \
     trainer.nnodes=1 \
     trainer.save_freq=20 \
